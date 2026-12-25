@@ -18,6 +18,10 @@ def _check() -> int:
         print(f"配置错误: {exc}", file=sys.stderr)
         return 1
     print(f"base_url: {cfg.base_url}")
+    print(
+        "write_token: "
+        + ("configured" if cfg.write_token else "missing (create_requirement disabled)")
+    )
     try:
         with AwcClient(cfg.base_url, cfg.token) as client:
             user = client.whoami()

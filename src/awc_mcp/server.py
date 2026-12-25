@@ -1,4 +1,4 @@
-"""AWC MCP 工具定义（只读需求/Bug 单）。"""
+"""AWC MCP 工具定义（需求/Bug 单读取与写入）。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from .client import (
     compact_requirement,
     compact_requirement_detail,
 )
-from .config import load_config
+from .config import Config, load_config, require_write_token
 
 DEFAULT_OPTION_KINDS = (
     "groups",
@@ -29,11 +29,11 @@ mcp = MCPServer(
     name="awc-mcp",
     version=__version__,
     instructions=(
-        "Read-only AWC requirement/bug ticket tools. Use whoami to verify the "
-        "connection and permissions, list_requirements to search tickets, "
-        "get_requirement for full detail (accepts UUID or REQ-YYYYMM-NNNN code), "
-        "get_requirement_options to look up group/project/hospital/user IDs, "
-        "and get_requirement_stats for monthly workload statistics."
+        "AWC requirement/bug ticket tools. Read tools use the read token: "
+        "whoami, list_requirements, get_requirement (UUID or REQ-YYYYMM-NNNN), "
+        "get_requirement_options, get_requirement_stats. "
+        "create_requirement uses the separate requirements:write token to "
+        "create a new ticket; confirm title/detail/group/project before writing."
     ),
 )
 
@@ -41,6 +41,12 @@ mcp = MCPServer(
 def _client() -> AwcClient:
     cfg = load_config()
     return AwcClient(cfg.base_url, cfg.token)
+
+
+def _write_client() -> tuple[Config, AwcClient]:
+    cfg = load_config()
+    token = require_write_token(cfg)
+    return cfg, AwcClient(cfg.base_url, token)
 
 
 def _matches_query(item: dict, query: str) -> bool:
@@ -210,3 +216,44 @@ def get_requirement_stats(
     """Get monthly requirement workload statistics (YYYY-MM month optional)."""
     with _client() as client:
         return client.get_stats(month=month, group_id=group_id, user_id=user_id)
+
+
+@mcp.tool()
+def create_requirement(
+    title: str,
+    detail: str,
+    type: str = "requirement",
+    group_id: str = "",
+    project_id: str = "",
+    new_program_name: str = "",
+    hospital_ids: list[str] | None = None,
+    rework_of_id: str = "",
+    submitted_at: str = "",
+) -> dict:
+    """Create a new AWC requirement/bug ticket using the requirements:write token.
+
+    Before calling:
+    - Use get_requirement_options to resolve group_id and project_id.
+    - Confirm title, detail, group, project and type with the user.
+    - For type=requirement/bug provide project_id; for type=new_program provide
+      new_program_name and pass project_id="".
+    """
+    cfg, client = _write_client()
+    with client:
+        data = client.create_requirement(
+            {
+                "title": title,
+                "detail": detail,
+                "type": type,
+                "group_id": group_id,
+                "project_id": project_id,
+                "new_program_name": new_program_name,
+                "hospital_ids": hospital_ids or [],
+                "rework_of_id": rework_of_id,
+                "submitted_at": submitted_at,
+            }
+        )
+    result = compact_requirement_detail(data)
+    if result.get("id"):
+        result["link"] = f"{cfg.base_url}/requirements/{result['id']}"
+    return result

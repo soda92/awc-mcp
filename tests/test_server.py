@@ -78,9 +78,38 @@ class FakeClient:
     def get_stats(self, month="", group_id="", user_id=""):
         return {"month": month, "group_id": group_id, "user_id": user_id}
 
+    def create_requirement(self, payload):
+        assert payload["title"] == "新增需求"
+        assert payload["group_id"] == "__rd_department__"
+        assert payload["project_id"] == "digital_employee_platform"
+        assert payload["hospital_ids"] == []
+        return {
+            "id": "r-new",
+            "code": "REQ-202612-0099",
+            "title": payload["title"],
+            "detail": payload["detail"],
+            "status": "pending_review",
+            "status_label": "待审核",
+            "events": [],
+            "attachments": [],
+        }
+
 
 def _patch(monkeypatch):
     monkeypatch.setattr(server, "_client", lambda: FakeClient())
+
+
+class FakeWriteClient(FakeClient):
+    pass
+
+
+def _patch_write(monkeypatch):
+    class FakeConfig:
+        base_url = "https://szyg.example.com"
+
+    monkeypatch.setattr(
+        server, "_write_client", lambda: (FakeConfig(), FakeWriteClient())
+    )
 
 
 def test_server_tools(monkeypatch):
@@ -116,6 +145,18 @@ def test_server_tools(monkeypatch):
     assert stats == {"month": "2026-12", "group_id": "", "user_id": ""}
 
 
+def test_create_requirement_tool(monkeypatch):
+    _patch_write(monkeypatch)
+    created = server.create_requirement(
+        title="新增需求",
+        detail="## 背景\n\n内容",
+        group_id="__rd_department__",
+        project_id="digital_employee_platform",
+    )
+    assert created["code"] == "REQ-202612-0099"
+    assert created["link"] == "https://szyg.example.com/requirements/r-new"
+
+
 def test_mcp_server_registers_readonly_tools():
     tools = asyncio.run(server.mcp.list_tools())
     names = {tool.name for tool in tools}
@@ -125,4 +166,5 @@ def test_mcp_server_registers_readonly_tools():
         "get_requirement",
         "get_requirement_options",
         "get_requirement_stats",
+        "create_requirement",
     } <= names

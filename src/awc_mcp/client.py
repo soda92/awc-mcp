@@ -104,9 +104,20 @@ class AwcClient:
         self.close()
         return False
 
-    def _request(self, method: str, path: str, *, params=None, json=None):
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params=None,
+        json=None,
+        data=None,
+        files=None,
+    ):
         try:
-            resp = self._client.request(method, path, params=params, json=json)
+            resp = self._client.request(
+                method, path, params=params, json=json, data=data, files=files
+            )
         except httpx.HTTPError as exc:
             raise AwcApiError(f"请求 AWC 失败: {exc}") from exc
         if resp.status_code >= 400:
@@ -145,6 +156,31 @@ class AwcClient:
 
     def get_options(self) -> dict:
         return self._request("GET", "/api/requirements/options")
+
+    def create_requirement(self, payload: dict) -> dict:
+        """Create a requirement via multipart form (requires requirements:write)."""
+        data = {}
+        for key in (
+            "title",
+            "type",
+            "group_id",
+            "project_id",
+            "new_program_name",
+            "submitted_at",
+            "detail",
+            "rework_of_id",
+        ):
+            value = payload.get(key)
+            if value is not None:
+                data[key] = str(value)
+        hospital_ids = payload.get("hospital_ids") or []
+        if isinstance(hospital_ids, (list, tuple)):
+            data["hospital_ids"] = ",".join(
+                str(item).strip() for item in hospital_ids if str(item).strip()
+            )
+        elif hospital_ids:
+            data["hospital_ids"] = str(hospital_ids)
+        return self._request("POST", "/api/requirements", data=data)
 
     def get_stats(
         self, *, month: str = "", group_id: str = "", user_id: str = ""

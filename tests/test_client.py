@@ -125,3 +125,50 @@ def test_whoami_and_stats_endpoints():
     with _client(handler) as client:
         assert client.whoami()["username"] == "alice"
         assert client.get_stats(month="2026-12") == {"ok": True}
+
+
+def test_create_requirement_posts_multipart_form():
+    seen = {}
+
+    def handler(request):
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["auth"] = request.headers.get("authorization")
+        seen["content_type"] = request.headers.get("content-type", "")
+        seen["body"] = request.content.decode("utf-8", "replace")
+        return httpx.Response(
+            200,
+            json={
+                "id": "11111111-1111-1111-1111-111111111111",
+                "code": "REQ-202612-0099",
+                "title": "测试创建",
+                "detail": "## 内容",
+                "status": "pending_review",
+                "attachments": [],
+                "events": [],
+            },
+        )
+
+    with _client(handler) as client:
+        data = client.create_requirement(
+            {
+                "title": "测试创建",
+                "detail": "## 内容",
+                "type": "requirement",
+                "group_id": "__rd_department__",
+                "project_id": "digital_employee_platform",
+                "hospital_ids": ["h1", "h2"],
+            }
+        )
+    assert data["code"] == "REQ-202612-0099"
+    assert seen["method"] == "POST"
+    assert seen["path"] == "/api/requirements"
+    assert seen["auth"] == "Bearer tok-123"
+    assert "application/x-www-form-urlencoded" in seen["content_type"]
+    from urllib.parse import parse_qs
+    form = parse_qs(seen["body"])
+    assert form["title"] == ["测试创建"]
+    assert form["detail"] == ["## 内容"]
+    assert form["group_id"] == ["__rd_department__"]
+    assert form["project_id"] == ["digital_employee_platform"]
+    assert form["hospital_ids"] == ["h1,h2"]
